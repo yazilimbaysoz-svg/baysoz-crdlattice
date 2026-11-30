@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: MIT
+# Baysöz Labs <baysozlabs@proton.me>
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: python-${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.13"]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.2.2
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
+
+      - name: Create environment
+        run: uv venv --python ${{ matrix.python }}
+
+      - name: Install project and gates
+        run: uv pip install -e . pytest ruff semgrep
+
+      - name: Unit tests
+        run: .venv/bin/pytest -q
+
+      - name: Ruff
+        run: .venv/bin/ruff check --select E,F,W,S,B .
+
+      - name: Semgrep
+        run: .venv/bin/semgrep --config p/default --error .
+
+      - name: CLI smoke test
+        run: |
+          .venv/bin/crdlattice --version
+          .venv/bin/crdlattice scan examples/valid-crd.yaml
+          .venv/bin/crdlattice scan examples/unsafe-crd.yaml --fail-on none
+          .venv/bin/crdlattice diff examples/baseline-crd.yaml examples/candidate-crd.yaml --fail-on none
